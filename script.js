@@ -283,18 +283,29 @@ function viewNewResources() {
     <form id="rf">
       <input class="field" name="name" placeholder="Enter Resource Name" required>
       <input class="field" name="url" placeholder="Enter URL (leave blank if none)">
+      <input type="file" class="field" id="rfile">
       <button class="btn cyan">Create</button>
     </form>
     ${(d.resources || []).map(r => `
       <div class="res-row"><span class="r-name">${esc(r.name)}</span>
+      ${r.file ? `<a href="${r.file}" download="${esc(r.fname || r.name)}">Download</a>` : ''}
       ${r.url ? `<a href="${esc(r.url)}" target="_blank">Visit ↗</a>` : ''}</div>`).join('')}
     ${bottombar()}`;
   bindBack();
   document.getElementById('rf').onsubmit = e => {
     e.preventDefault();
     const f = new FormData(e.target);
-    db.draft.resources.push({ name: f.get('name'), url: f.get('url') });
-    save(); render();
+    const file = document.getElementById('rfile').files[0];
+    const push = dataUrl => {
+      db.draft.resources.push({ name: f.get('name'), url: f.get('url'), file: dataUrl || null, fname: file?.name || null });
+      save(); render();
+    };
+    if (file) {
+      if (file.size > 1.5e6) return alert('File too large (1.5MB max)');
+      const rd = new FileReader();
+      rd.onload = () => push(rd.result);
+      rd.readAsDataURL(file);
+    } else push(null);
   };
 }
 
@@ -325,7 +336,9 @@ function viewResources(id) {
     <h1>Resources</h1>
     ${ev.resources.length ? ev.resources.map(r => `
       <div class="res-row"><span class="r-name">${esc(r.name)}</span>
-      ${r.url ? `<a href="${esc(r.url)}" target="_blank">Download/<br>Visit</a>` : '<span class="subtle">file</span>'}</div>`).join('')
+      ${r.file ? `<a href="${r.file}" download="${esc(r.fname || r.name)}">Download</a>` : ''}
+      ${r.url ? `<a href="${esc(r.url)}" target="_blank">Visit ↗</a>` : ''}
+      ${!r.file && !r.url ? '<span class="subtle">—</span>' : ''}</div>`).join('')
       : '<p class="empty">NO RESOURCES</p>'}
     ${bottombar()}`;
   bindBack();
