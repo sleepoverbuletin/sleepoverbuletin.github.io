@@ -109,7 +109,7 @@ function viewWho() {
     <div class="menu">
       ${opts.map(h => `<button class="btn" data-who="${esc(h)}">@${esc(h)}</button>`).join('')}
     </div>
-    <form id="who-form" class="form"><input name="h" placeholder="or type your name" required><button class="btn cyan" type="submit">That's me</button></form>`;
+    <form id="who-form"><input class="field" name="h" placeholder="or type your name" required><button class="btn cyan" type="submit">That's me</button></form>`;
   const pick = h => {
     const me = h.replace(/^@/, '').trim().toLowerCase();
     if (!me) return;
