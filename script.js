@@ -1,62 +1,38 @@
 // ---------- store ----------
 const LS = 'sb-app-v1';
+const SUPA_URL = 'https://suxizprlkpelmifmtprm.supabase.co';
+const SUPA_KEY = 'sb_publishable_CiXincFl5lte-LZiNtlrcw_EsW9Xfdo';
 const seed = {
   me: 'admin',
   account: { handle: 'admin', email: 'admin@sleepover.app', pass: '••••••••' },
   friends: ['archie', 'nazar', 'harry'],
-  events: [
-    {
-      id: 'ev1', name: 'BDAY SLEEPOVER 2026',
-      date: 'Dec 11', date2: 'Dec 12',
-      time: '7PM', time2: '11AM',
-      place: "ALEX'S HOUSE", place2: "ALEX'S HOUSE",
-      host: 'admin',
-      guests: [
-        { handle: 'admin', status: 'going', host: true },
-        { handle: 'archie', status: 'going' },
-        { handle: 'nazar', status: 'maybe' },
-        { handle: 'harry', status: 'no' },
-      ],
-      resources: [
-        { name: 'Snack signup sheet', url: 'https://example.com/snacks' },
-        { name: 'Movie poll', url: 'https://example.com/poll' },
-      ],
-    },
-    {
-      id: 'ev2', name: 'NEW YEARS SLEEPOVER',
-      date: 'Dec 31', date2: 'Jan 1',
-      time: '8PM', time2: '12PM',
-      place: "ARCHIE'S HOUSE", place2: "ARCHIE'S HOUSE",
-      host: 'archie',
-      guests: [
-        { handle: 'archie', status: 'going', host: true },
-        { handle: 'admin', status: 'going' },
-        { handle: 'nazar', status: 'maybe' },
-      ],
-      resources: [],
-    },
-    {
-      id: 'ev3', name: 'XMAS MOVIE NIGHT',
-      date: 'Dec 19', date2: 'Dec 20',
-      time: '6PM', time2: '10AM',
-      place: "NAZAR'S HOUSE", place2: "NAZAR'S HOUSE",
-      host: 'nazar',
-      guests: [
-        { handle: 'nazar', status: 'going', host: true },
-        { handle: 'admin', status: 'maybe' },
-        { handle: 'harry', status: 'going' },
-        { handle: 'archie', status: 'going' },
-      ],
-      resources: [],
-    },
-  ],
+  events: [],
   draft: null,
 };
 let db;
 try { db = JSON.parse(localStorage.getItem(LS)) || structuredClone(seed); }
 catch { db = structuredClone(seed); }
 if (!db.events) db = structuredClone(seed);
-const save = () => localStorage.setItem(LS, JSON.stringify(db));
+
+// supabase sync: single-row kv table `app_state` (id text pk, data jsonb)
+const supaOn = () => SUPA_URL && SUPA_KEY;
+const supaHeaders = { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json' };
+async function pull() {
+  if (!supaOn()) return;
+  try {
+    const r = await fetch(`${SUPA_URL}/rest/v1/app_state?id=eq.app&select=data`, { headers: supaHeaders });
+    const rows = await r.json();
+    if (rows[0]?.data?.events) { db = rows[0].data; localStorage.setItem(LS, JSON.stringify(db)); render(); }
+  } catch { /* offline — keep local copy */ }
+}
+const save = () => {
+  localStorage.setItem(LS, JSON.stringify(db));
+  if (supaOn()) fetch(`${SUPA_URL}/rest/v1/app_state`, {
+    method: 'POST',
+    headers: { ...supaHeaders, Prefer: 'resolution=merge-duplicates' },
+    body: JSON.stringify({ id: 'app', data: db }),
+  }).catch(() => {});
+};
 
 // ---------- helpers ----------
 const $app = document.getElementById('app');
@@ -378,3 +354,4 @@ function render() {
 }
 window.addEventListener('hashchange', render);
 render();
+pull();
