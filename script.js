@@ -3,7 +3,6 @@ const LS = 'sb-app-v1';
 const SUPA_URL = 'https://suxizprlkpelmifmtprm.supabase.co';
 const SUPA_KEY = 'sb_publishable_CiXincFl5lte-LZiNtlrcw_EsW9Xfdo';
 const seed = {
-  me: 'admin',
   account: { handle: 'admin', email: 'admin@sleepover.app', pass: '••••••••' },
   friends: ['archie', 'nazar', 'harry'],
   events: [],
@@ -14,6 +13,10 @@ try { db = JSON.parse(localStorage.getItem(LS)) || structuredClone(seed); }
 catch { db = structuredClone(seed); }
 if (!db.events) db = structuredClone(seed);
 
+// per-device identity — never synced
+const LS_ME = 'sb-me';
+db.me = localStorage.getItem(LS_ME) || null;
+
 // supabase sync: single-row kv table `app_state` (id text pk, data jsonb)
 const supaOn = () => SUPA_URL && SUPA_KEY;
 const supaHeaders = { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, 'Content-Type': 'application/json' };
@@ -22,16 +25,22 @@ async function pull() {
   try {
     const r = await fetch(`${SUPA_URL}/rest/v1/app_state?id=eq.app&select=data`, { headers: supaHeaders });
     const rows = await r.json();
-    if (rows[0]?.data?.events) { db = rows[0].data; localStorage.setItem(LS, JSON.stringify(db)); render(); }
+    if (rows[0]?.data?.events) {
+      db = rows[0].data; db.me = localStorage.getItem(LS_ME) || null;
+      localStorage.setItem(LS, JSON.stringify(db)); render();
+    }
   } catch { /* offline — keep local copy */ }
 }
 const save = () => {
   localStorage.setItem(LS, JSON.stringify(db));
-  if (supaOn()) fetch(`${SUPA_URL}/rest/v1/app_state`, {
-    method: 'POST',
-    headers: { ...supaHeaders, Prefer: 'resolution=merge-duplicates' },
-    body: JSON.stringify({ id: 'app', data: db }),
-  }).catch(() => {});
+  if (supaOn()) {
+    const shared = { ...db }; delete shared.me;
+    fetch(`${SUPA_URL}/rest/v1/app_state`, {
+      method: 'POST',
+      headers: { ...supaHeaders, Prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify({ id: 'app', data: shared }),
+    }).catch(() => {});
+  }
 };
 
 // ---------- helpers ----------
@@ -93,6 +102,23 @@ function bigTicket(ev, showStub = true) {
 }
 
 // ---------- screens ----------
+function viewWho() {
+  const opts = [...new Set([db.account?.handle, ...(db.friends || [])].filter(Boolean))];
+  $app.innerHTML = `
+    <h1>Who are<br>you?</h1>
+    <div class="menu">
+      ${opts.map(h => `<button class="btn" data-who="${esc(h)}">@${esc(h)}</button>`).join('')}
+    </div>
+    <form id="who-form" class="form"><input name="h" placeholder="or type your name" required><button class="btn cyan" type="submit">That's me</button></form>`;
+  const pick = h => {
+    const me = h.replace(/^@/, '').trim().toLowerCase();
+    if (!me) return;
+    localStorage.setItem(LS_ME, me); db.me = me; render();
+  };
+  document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => pick(b.dataset.who));
+  document.getElementById('who-form').onsubmit = e => { e.preventDefault(); pick(new FormData(e.target).get('h')); };
+}
+
 function viewHome() {
   $app.innerHTML = `
     <h1>Home</h1>
@@ -288,8 +314,10 @@ function viewSettings() {
   $app.innerHTML = `
     <h1>Settings</h1>
     <div class="menu"><a class="btn" href="#/account">Account</a></div>
+    <button class="btn" id="switch-user">Not you? (@${esc(db.me)}) Switch</button>
     ${bottombar()}`;
   bindBack();
+  document.getElementById('switch-user').onclick = () => { localStorage.removeItem(LS_ME); db.me = null; render(); };
 }
 
 function viewAccount() {
@@ -335,6 +363,7 @@ function viewFriends() {
 
 // ---------- router ----------
 function render() {
+  if (!db.me) return viewWho();
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   const r = parts[0], arg = parts[1];
   if (r === 'tickets' && arg === 'edit') viewTickets(true);
