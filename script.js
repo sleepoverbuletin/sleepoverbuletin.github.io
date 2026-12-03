@@ -4,7 +4,7 @@ const SUPA_URL = 'https://suxizprlkpelmifmtprm.supabase.co';
 const SUPA_KEY = 'sb_publishable_CiXincFl5lte-LZiNtlrcw_EsW9Xfdo';
 const seed = {
   account: { handle: 'admin', email: 'admin@sleepover.app', pass: '••••••••' },
-  appPass: '1234',
+  passes: { admin: '1234' },
   friends: ['archie', 'nazar', 'harry'],
   events: [],
   draft: null,
@@ -13,13 +13,14 @@ let db;
 try { db = JSON.parse(localStorage.getItem(LS)) || structuredClone(seed); }
 catch { db = structuredClone(seed); }
 if (!db.events) db = structuredClone(seed);
-if (!db.appPass) db.appPass = '1234';
+if (!db.passes) db.passes = {};
 
 // per-device identity + unlock — never synced
 const LS_ME = 'sb-me';
 const LS_UNLOCK = 'sb-unlocked';
 db.me = localStorage.getItem(LS_ME) || null;
-let unlocked = localStorage.getItem(LS_UNLOCK) === '1';
+let unlockedFor = localStorage.getItem(LS_UNLOCK) || null;
+const passFor = h => db.passes[h] || '1234';
 
 // supabase sync: single-row kv table `app_state` (id text pk, data jsonb)
 const supaOn = () => SUPA_URL && SUPA_KEY;
@@ -32,7 +33,7 @@ async function pull() {
     if (rows[0]?.data?.events) {
       db = rows[0].data;
       db.me = localStorage.getItem(LS_ME) || null;
-      if (!db.appPass) db.appPass = '1234';
+      if (!db.passes) db.passes = {};
       localStorage.setItem(LS, JSON.stringify(db)); render();
     }
   } catch { /* offline — keep local copy */ }
@@ -111,19 +112,24 @@ function bigTicket(ev, showStub = true) {
 function viewLock() {
   $app.innerHTML = `
     <h1>Sleepover<br>Buletin</h1>
+    <p class="center subtle">@${esc(db.me)} — <a href="#" id="lock-switch" style="color:var(--cyan)">switch user</a></p>
     <form id="lock-form">
-      <input class="field" name="p" type="password" inputmode="numeric" placeholder="passcode" required>
+      <input class="field" name="p" type="password" placeholder="your password" required>
       <button class="btn cyan" type="submit">Enter</button>
-      <p class="center subtle" id="lock-err" style="display:none">wrong passcode</p>
+      <p class="center subtle" id="lock-err" style="display:none">wrong password</p>
     </form>`;
   document.getElementById('lock-form').onsubmit = e => {
     e.preventDefault();
-    if (new FormData(e.target).get('p') === db.appPass) {
-      unlocked = true; localStorage.setItem(LS_UNLOCK, '1'); render();
+    if (new FormData(e.target).get('p') === passFor(db.me)) {
+      unlockedFor = db.me; localStorage.setItem(LS_UNLOCK, db.me); render();
     } else {
       document.getElementById('lock-err').style.display = 'block';
       e.target.reset();
     }
+  };
+  document.getElementById('lock-switch').onclick = e => {
+    e.preventDefault();
+    localStorage.removeItem(LS_ME); db.me = null; render();
   };
 }
 
@@ -339,15 +345,18 @@ function viewSettings() {
   $app.innerHTML = `
     <h1>Settings</h1>
     <div class="menu"><a class="btn" href="#/account">Account</a></div>
-    <button class="btn" id="ch-pass">Change passcode</button>
+    <button class="btn" id="ch-pass">Change my password</button>
     <button class="btn" id="switch-user">Not you? (@${esc(db.me)}) Switch</button>
     ${bottombar()}`;
   bindBack();
   document.getElementById('ch-pass').onclick = () => {
-    const v = prompt('New passcode (shared for everyone):');
-    if (v && v.trim()) { db.appPass = v.trim(); save(); alert('Passcode updated'); }
+    const v = prompt(`New password for @${db.me}:`);
+    if (v && v.trim()) { db.passes[db.me] = v.trim(); save(); alert('Password updated'); }
   };
-  document.getElementById('switch-user').onclick = () => { localStorage.removeItem(LS_ME); db.me = null; render(); };
+  document.getElementById('switch-user').onclick = () => {
+    localStorage.removeItem(LS_ME); localStorage.removeItem(LS_UNLOCK);
+    db.me = null; unlockedFor = null; render();
+  };
 }
 
 function viewAccount() {
@@ -393,8 +402,8 @@ function viewFriends() {
 
 // ---------- router ----------
 function render() {
-  if (!unlocked) return viewLock();
   if (!db.me) return viewWho();
+  if (unlockedFor !== db.me) return viewLock();
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   const r = parts[0], arg = parts[1];
   if (r === 'tickets' && arg === 'edit') viewTickets(true);
